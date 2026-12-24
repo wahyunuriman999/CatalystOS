@@ -89,10 +89,9 @@ impl Scheduler {
         Some((old_sp_ptr, task.stack_pointer, cr3, top))
     }
 
-    pub fn reap_dead_tasks(&mut self) {
-        // The front task still owns the executing stack, even after exit.
-        let current = self.current_tid();
-        self.tasks.retain(|t| Some(t.tid) == current || t.state != TaskState::Dead);
+    fn take_retired(&mut self) -> Option<Task> {
+        let idx = (1..self.tasks.len()).find(|&i| self.tasks[i].state == TaskState::Dead)?;
+        self.tasks.remove(idx)
     }
 }
 
@@ -130,11 +129,22 @@ pub fn terminate_current_thread() -> ! {
 
 pub fn do_schedule() {
     x86_64::instructions::interrupts::without_interrupts(|| {
-        let result = {
-            let mut sched = SCHEDULER.lock();
-            sched.reap_dead_tasks();
-            sched.next_task()
-        };
+        // On this single CPU a timer may interrupt a holder of a lock needed
+        // by the reaper. Defer the tick instead of spinning on the paused task.
+        if SCHEDULER.is_locked()
+            || crate::memory::frame_allocator::FRAME_ALLOCATOR.is_locked()
+            || crate::ipc::IPC_REGISTRY.is_locked()
+            || crate::memory::heap::HEAP.is_locked()
+        {
+            return;
+        }
+        loop {
+            let retired = SCHEDULER.lock().take_retired();
+            let Some(task) = retired else { break };
+            // Process cleanup can wake waiters and reacquire SCHEDULER.
+            drop(task);
+        }
+        let result = SCHEDULER.lock().next_task();
 
         if let Some((old_sp_ptr, new_sp, cr3_opt, kernel_stack_top)) = result {
             unsafe {

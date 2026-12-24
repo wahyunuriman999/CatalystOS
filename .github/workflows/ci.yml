@@ -71,6 +71,7 @@ jobs:
           echo "=========================================="
           cat qemu_output.log || true
           tail -n 72 qemu_reset.log || true
+          tail -n 72 qemu_reset.log | sed -n "s/^RIP=\\([0-9a-f]*\\).*/0x\\1/p" | xargs -r addr2line -f -C -e target/x86_64-catalyst/debug/catalyst-kernel
           echo "=========================================="
 
           # Independent Test Oracle Verification (Hard Invariant Enforcement)
