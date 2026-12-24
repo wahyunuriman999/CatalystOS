@@ -73,50 +73,25 @@ impl Scheduler {
             return None;
         }
 
-        if let Some(front) = self.tasks.front_mut() {
-            if front.state == TaskState::Running {
-                front.state = TaskState::Ready;
-            }
+        let next = (1..self.tasks.len()).find(|&i| self.tasks[i].state == TaskState::Ready)?;
+        if self.tasks[0].state == TaskState::Running {
+            self.tasks[0].state = TaskState::Ready;
         }
-
-        let len = self.tasks.len();
-        let mut found = false;
-        for _ in 0..len {
-            if let Some(task) = self.tasks.front() {
-                if task.state == TaskState::Ready {
-                    found = true;
-                    break;
-                }
-            }
-            if let Some(t) = self.tasks.pop_front() {
-                self.tasks.push_back(t);
-            }
-        }
-
-        if !found {
-            return None;
-        }
-
-        if let Some(mut old_task) = self.tasks.pop_front() {
-            let old_sp_ptr = &mut old_task.stack_pointer as *mut u64 as u64;
-            let (new_sp, cr3, stack_top) = if let Some(new_task) = self.tasks.front_mut() {
-                new_task.state = TaskState::Running;
-                let cr3 = new_task.process.address_space.as_ref().map(|aspace| aspace.pml4_frame());
-                let stack_top = new_task.stack.0.as_ptr() as u64 + crate::task::process::STACK_SIZE as u64;
-                (new_task.stack_pointer, cr3, stack_top)
-            } else {
-                self.tasks.push_back(old_task);
-                return None;
-            };
-            self.tasks.push_back(old_task);
-            Some((old_sp_ptr, new_sp, cr3, stack_top))
-        } else {
-            None
-        }
+        // Take the save address only after the deque has reached its final layout.
+        self.tasks.rotate_left(next);
+        let previous = self.tasks.len() - next;
+        let old_sp_ptr = &mut self.tasks[previous].stack_pointer as *mut u64 as u64;
+        let task = &mut self.tasks[0];
+        task.state = TaskState::Running;
+        let cr3 = task.process.address_space.as_ref().map(|space| space.pml4_frame());
+        let top = task.stack.0.as_ptr() as u64 + crate::task::process::STACK_SIZE as u64;
+        Some((old_sp_ptr, task.stack_pointer, cr3, top))
     }
-    
+
     pub fn reap_dead_tasks(&mut self) {
-        self.tasks.retain(|t| t.state != TaskState::Dead);
+        // The front task still owns the executing stack, even after exit.
+        let current = self.current_tid();
+        self.tasks.retain(|t| Some(t.tid) == current || t.state != TaskState::Dead);
     }
 }
 
@@ -152,11 +127,12 @@ pub fn terminate_current_thread() -> ! {
 }
 
 pub fn do_schedule() {
-    let result = x86_64::instructions::interrupts::without_interrupts(|| {
+    x86_64::instructions::interrupts::without_interrupts(|| {
+        let result = {
         let mut sched = SCHEDULER.lock();
         sched.reap_dead_tasks(); // Deferred reaping of Dead tasks!
         sched.next_task()
-    });
+        };
 
     if let Some((old_sp_ptr, new_sp, cr3_opt, kernel_stack_top)) = result {
         unsafe {
@@ -173,4 +149,5 @@ pub fn do_schedule() {
             crate::task::context::context_switch(old_sp_ptr as *mut u64, new_sp);
         }
     }
+    });
 }

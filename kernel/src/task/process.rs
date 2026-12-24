@@ -28,10 +28,21 @@ pub enum TaskState {
     Dead,
 }
 
-pub const STACK_SIZE: usize = 16384;
+pub const STACK_SIZE: usize = 256 * 1024; // Allow for debug builds of the runtime test monitor.
 
 #[repr(C, align(16))]
 pub struct TaskStack(pub [u8; STACK_SIZE]);
+
+impl TaskStack {
+    fn allocate() -> alloc::boxed::Box<Self> {
+        // Zero directly on the heap to avoid a stack-sized temporary on the caller.
+        let mut stack = alloc::boxed::Box::<Self>::new_uninit();
+        unsafe {
+            stack.as_mut_ptr().write_bytes(0, 1);
+            stack.assume_init()
+        }
+    }
+}
 
 pub struct Process {
     pub pid: u64,
@@ -82,7 +93,7 @@ pub struct Task {
 
 impl Task {
     pub fn new_idle() -> Self {
-        let stack = alloc::boxed::Box::new(TaskStack([0u8; STACK_SIZE]));
+        let stack = TaskStack::allocate();
         let process = Arc::new(Process {
             pid: 0,
             address_space: None, // Kernel task
@@ -103,7 +114,7 @@ impl Task {
 
     pub fn new(name: &'static str, entry_point: fn() -> !, priority: u8) -> Self {
         let tid = NEXT_TID.fetch_add(1, Ordering::Relaxed);
-        let mut stack = alloc::boxed::Box::new(TaskStack([0u8; STACK_SIZE]));
+        let mut stack = TaskStack::allocate();
         
         let pid = NEXT_PID.fetch_add(1, Ordering::Relaxed);
         let process = Arc::new(Process {
@@ -137,7 +148,7 @@ impl Task {
     pub fn new_user_task(name: &'static str, loaded: crate::task::elf::LoadedProgram, priority: u8) -> Self {
         let tid = NEXT_TID.fetch_add(1, Ordering::Relaxed);
         let pid = NEXT_PID.fetch_add(1, Ordering::Relaxed);
-        let mut stack = alloc::boxed::Box::new(TaskStack([0u8; STACK_SIZE]));
+        let mut stack = TaskStack::allocate();
         
         let process = Arc::new(Process {
             pid,

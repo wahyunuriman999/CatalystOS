@@ -89,11 +89,11 @@ jobs:
               if "FAILED" in line and "Failed: 0" not in line:
                   print(f"CI RUNTIME VERIFICATION FAILED on line: {line}")
                   sys.exit(1)
-              if "PANIC in" in line:
+              if any(sig in line for sig in ("PANIC in", "PANIC:", "EXCEPTION: DOUBLE FAULT")):
                   print(f"CI RUNTIME VERIFICATION FAILED: Kernel panic detected: {line}")
                   sys.exit(1)
 
-          print(">>> CI RUNTIME ORACLE: ALL 33 RUNTIME TESTS PASSED WITH ZERO FAULTS <<<")
+          print(">>> CI RUNTIME ORACLE: ALL 95 RUNTIME TESTS PASSED WITH ZERO FAULTS <<<")
           sys.exit(0)
           '
 
