@@ -31,7 +31,15 @@ cargo build -p catalyst-kernel --target "$WORKSPACE_ROOT/x86_64-catalyst.json"
 
 # 3. Create Bootable Disk Image
 echo "[3/3] Generating Bootable BIOS Disk Image..."
-cd "$WORKSPACE_ROOT"
-cargo run --manifest-path "$WORKSPACE_ROOT/tools/mkimage/Cargo.toml" --target-dir "$WORKSPACE_ROOT/tools/mkimage/target"
+kernel="$WORKSPACE_ROOT/target/x86_64-catalyst/debug/catalyst-kernel"
+test -s "$kernel"
+# mkimage uses the host standard library, never the bare-metal workspace config.
+host="$(rustc -vV | sed -n 's/^host: //p')"
+test -n "$host"
+scratch="$(mktemp -d)"
+trap 'rmdir "$scratch"' EXIT
+cd "$scratch"
+cargo run --target "$host" --manifest-path "$WORKSPACE_ROOT/tools/mkimage/Cargo.toml" --target-dir "$WORKSPACE_ROOT/tools/mkimage/target" -- "$kernel"
+test -s "$kernel.img"
 
 echo ">>> CatalystOS Build Complete: target/x86_64-catalyst/debug/catalyst-kernel.img"
