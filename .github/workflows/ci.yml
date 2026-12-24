@@ -32,7 +32,9 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             tools/mkimage/target
-          key: catalyst-host-${{ runner.os }}-${{ hashFiles('tools/mkimage/Cargo.lock', 'rust-toolchain.toml') }}
+            target
+          key: catalyst-build-${{ runner.os }}-${{ hashFiles('tools/mkimage/Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: catalyst-host-${{ runner.os }}-
       - name: Workspace Static Check
         run: |
           cargo check --workspace
@@ -49,7 +51,7 @@ jobs:
           timeout 30s qemu-system-x86_64 \
             -drive format=raw,file=target/x86_64-catalyst/debug/catalyst-kernel.img \
             -m 256M \
-            -serial file:qemu_output.log -d cpu_reset -D qemu_reset.log \
+            -serial file:qemu_output.log -d int,cpu_reset -D qemu_reset.log \
             -display none \
             -no-reboot || true
 
@@ -57,7 +59,7 @@ jobs:
           echo "         QEMU SERIAL OUTPUT LOG           "
           echo "=========================================="
           cat qemu_output.log || true
-          tail -n 6 qemu_reset.log || true
+          tail -n 72 qemu_reset.log || true
           echo "=========================================="
 
           # Independent Test Oracle Verification (Hard Invariant Enforcement)

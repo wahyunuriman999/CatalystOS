@@ -40,8 +40,12 @@ impl AddressSpace {
         let active_pml4 = unsafe { &*active_virt.as_ptr::<PageTable>() };
 
         for i in 0..512 {
-            if !active_pml4[i].flags().contains(PageTableFlags::USER_ACCESSIBLE) {
-                new_pml4[i] = active_pml4[i].clone();
+            let entry = &active_pml4[i];
+            if !entry.is_unused() {
+                // An intermediate boot table can carry USER even when the
+                // leaves are supervisor-only. Restrict the process root itself.
+                let flags = entry.flags() & !PageTableFlags::USER_ACCESSIBLE;
+                new_pml4[i].set_addr(entry.addr(), flags);
             }
         }
 
