@@ -811,7 +811,11 @@ fn monitor_thread() -> ! {
         let ep = EndpointId { index: 1, generation: 1 };
         let handle = table.grant(ep, crate::ipc::CAP_SEND);
         assert!(table.revoke(handle).is_ok());
-        assert_eq!(table.validate(handle, crate::ipc::CAP_SEND).unwrap_err(), CapError::InvalidHandle);
+        // Revocation advances the generation. An old handle stays stale after slot reuse.
+        assert_eq!(table.validate(handle, crate::ipc::CAP_SEND).unwrap_err(), CapError::StaleHandle);
+        let replacement = table.grant(ep, crate::ipc::CAP_SEND);
+        assert!(table.validate(replacement, crate::ipc::CAP_SEND).is_ok());
+        assert_eq!(table.validate(handle, crate::ipc::CAP_SEND).unwrap_err(), CapError::StaleHandle);
         kprintln!("[TEST AQ] STALE CAPABILITY REVOKE REJECTION . PASS");
     }
 

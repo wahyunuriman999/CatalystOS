@@ -131,25 +131,23 @@ pub fn terminate_current_thread() -> ! {
 pub fn do_schedule() {
     x86_64::instructions::interrupts::without_interrupts(|| {
         let result = {
-        let mut sched = SCHEDULER.lock();
-        sched.reap_dead_tasks(); // Deferred reaping of Dead tasks!
-        sched.next_task()
+            let mut sched = SCHEDULER.lock();
+            sched.reap_dead_tasks();
+            sched.next_task()
         };
 
-    if let Some((old_sp_ptr, new_sp, cr3_opt, kernel_stack_top)) = result {
-        unsafe {
-            crate::arch::syscall::CPU_LOCAL.kernel_rsp = kernel_stack_top;
-            crate::arch::gdt::set_rsp0(kernel_stack_top);
-            
-            if let Some(cr3) = cr3_opt {
-                let (current_cr3, flags) = x86_64::registers::control::Cr3::read();
-                if current_cr3 != cr3 {
-                    x86_64::registers::control::Cr3::write(cr3, flags);
+        if let Some((old_sp_ptr, new_sp, cr3_opt, kernel_stack_top)) = result {
+            unsafe {
+                crate::arch::syscall::CPU_LOCAL.kernel_rsp = kernel_stack_top;
+                crate::arch::gdt::set_rsp0(kernel_stack_top);
+                if let Some(cr3) = cr3_opt {
+                    let (current_cr3, flags) = x86_64::registers::control::Cr3::read();
+                    if current_cr3 != cr3 {
+                        x86_64::registers::control::Cr3::write(cr3, flags);
+                    }
                 }
+                crate::task::context::context_switch(old_sp_ptr as *mut u64, new_sp);
             }
-            
-            crate::task::context::context_switch(old_sp_ptr as *mut u64, new_sp);
         }
-    }
     });
 }
