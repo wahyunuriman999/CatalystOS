@@ -242,9 +242,19 @@ pub fn cap_call(
 ) -> Result<Message, CapError> {
     let target_ep = table.validate(handle, CAP_CALL)?;
     
-    // Create ephemeral reply endpoint owned by caller
-    let reply_ep = IPC_REGISTRY.lock().create_endpoint(caller_pid)
-        .map_err(|_| CapError::IpcError)?;
+    if payload.len() > MAX_MESSAGE_SIZE {
+        return Err(CapError::IpcError);
+    }
+    // Check the generation before a closed slot can be reused as the reply endpoint.
+    let reply_ep = {
+        let mut registry = IPC_REGISTRY.lock();
+        let target = registry.endpoints.get(target_ep.index as usize)
+            .ok_or(CapError::EndpointClosed)?;
+        if target.id.generation != target_ep.generation || target.state != EndpointState::Active {
+            return Err(CapError::EndpointClosed);
+        }
+        registry.create_endpoint(caller_pid).map_err(|_| CapError::IpcError)?
+    };
     
     // Grant receive capability on reply endpoint to caller
     let reply_handle = table.grant(reply_ep, CAP_RECEIVE);
@@ -253,7 +263,9 @@ pub fn cap_call(
     let msg = Message::new(caller_pid, payload, Some(reply_ep))
         .ok_or(CapError::IpcError)?;
         
-    if let Err(e) = IPC_REGISTRY.lock().send(target_ep, msg) {
+    // Drop the registry guard before cleanup reacquires the same lock.
+    let sent = IPC_REGISTRY.lock().send(target_ep, msg);
+    if let Err(e) = sent {
         let _ = table.revoke(reply_handle);
         let _ = IPC_REGISTRY.lock().destroy_endpoint(reply_ep);
         return Err(if e == "Endpoint is closed" { CapError::EndpointClosed } else { CapError::IpcError });

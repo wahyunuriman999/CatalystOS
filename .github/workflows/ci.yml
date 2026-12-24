@@ -26,7 +26,8 @@ jobs:
         with:
           components: rust-src, llvm-tools-preview
 
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
+        id: rust-cache
         with:
           path: |
             ~/.cargo/registry
@@ -43,6 +44,16 @@ jobs:
         run: |
           chmod +x scripts/build.sh
           ./scripts/build.sh
+
+      - uses: actions/cache/save@v4
+        if: steps.rust-cache.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            tools/mkimage/target
+            target
+          key: ${{ steps.rust-cache.outputs.cache-primary-key }}
 
       - name: Run QEMU Autonomous Verification (Hard Oracle)
         run: |
@@ -81,6 +92,11 @@ jobs:
               "FINAL"
           ]
 
+          import re
+          passed = set(re.findall(r"^\[TEST ([A-Z]+)\].*PASS", log, re.MULTILINE))
+          print(f"Unique runtime checks completed: {len(passed)}")
+          if len(passed) != 95:
+              sys.exit(1)
           missing = [m for m in required_markers if m not in log]
           if missing:
               print(f"CI RUNTIME VERIFICATION FAILED: Missing required markers: {missing}")
