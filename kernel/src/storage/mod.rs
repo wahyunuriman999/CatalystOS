@@ -28,9 +28,9 @@ pub fn init() {
     VFS.lock().mount_root(root_fs);
     
     // Create standard system directories
-    let dirs = ["/bin", "/dev", "/etc", "/home", "/tmp", "/var", "/sys", "/proc"];
+    let dirs = ["/bin", "/dev", "/etc", "/home", "/tmp", "/var", "/var/log", "/system", "/user", "/sys", "/proc"];
     for dir in dirs.iter() {
-        let _ = vfs_mkdir(dir);
+        vfs_mkdir(dir).expect("Cannot initialize required system directory");
     }
     
     crate::kprintln!("[STORAGE] VFS Root & System directories mounted successfully.");

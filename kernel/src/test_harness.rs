@@ -955,7 +955,7 @@ fn monitor_thread() -> ! {
         let obj = reg.get(id).unwrap();
         assert_eq!(obj.metadata.name, "Q3_Financials");
         assert_eq!(obj.obj_type, ObjectType::Spreadsheet);
-        assert_eq!(obj.metadata.size_bytes, 31);
+        assert_eq!(obj.metadata.size_bytes as usize, b"REVENUE=100000;EXPENSES=45000".len());
         kprintln!("[TEST BE] UNIVERSAL OBJECT CREATION ......... PASS");
     }
 
@@ -1202,7 +1202,8 @@ fn monitor_thread() -> ! {
     {
         let root_dirs = ["/system", "/user", "/tmp", "/dev", "/var"];
         for dir in root_dirs.iter() {
-            assert!(vfs_mkdir(dir).is_ok());
+            let node = crate::storage::VFS.lock().lookup(dir).unwrap();
+            assert_eq!(node.inode().node_type, crate::storage::VNodeType::Directory);
         }
         kprintln!("[TEST BY] PRODUCTION ROOT FS HIERARCHY ..... PASS");
     }
@@ -1359,7 +1360,8 @@ fn monitor_thread() -> ! {
     {
         let root_dirs = ["/system", "/user", "/tmp", "/etc", "/dev", "/var"];
         for d in root_dirs.iter() {
-            assert!(vfs_mkdir(d).is_ok());
+            let node = crate::storage::VFS.lock().lookup(d).unwrap();
+            assert_eq!(node.inode().node_type, crate::storage::VNodeType::Directory);
         }
         kprintln!("[TEST CO] PRODUCTION ROOT DIRECTORY HIERARCHY PASS");
     }
