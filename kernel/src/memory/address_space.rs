@@ -9,6 +9,12 @@ use x86_64::structures::paging::{PageTable, PageTableFlags, PageTableIndex, Phys
 use x86_64::VirtAddr;
 use x86_64::registers::control::Cr3;
 
+static KERNEL_ROOT: spin::Once<PhysFrame<Size4KiB>> = spin::Once::new();
+
+pub fn kernel_root() -> PhysFrame<Size4KiB> {
+    *KERNEL_ROOT.call_once(|| Cr3::read().0)
+}
+
 #[derive(Debug)]
 pub struct AddressSpace {
     pml4_frame: PhysFrame<Size4KiB>,
@@ -27,13 +33,16 @@ impl AddressSpace {
         // Zero out the entire table first
         new_pml4.zero();
 
-        // Copy kernel mappings from current active CR3 (Entries 256..512)
-        let (active_cr3, _) = Cr3::read();
+        // The boot loader also places kernel code and heap in lower slots.
+        // Always inherit from the original kernel, never from another process.
+        let active_cr3 = kernel_root();
         let active_virt = VirtAddr::new(active_cr3.start_address().as_u64() + phys_offset);
         let active_pml4 = unsafe { &*active_virt.as_ptr::<PageTable>() };
 
-        for i in 256..512 {
-            new_pml4[i] = active_pml4[i].clone();
+        for i in 0..512 {
+            if !active_pml4[i].flags().contains(PageTableFlags::USER_ACCESSIBLE) {
+                new_pml4[i] = active_pml4[i].clone();
+            }
         }
 
         Some(Self {
@@ -60,6 +69,12 @@ impl AddressSpace {
         let phys_offset = crate::memory::physical_offset();
         let pml4_virt = VirtAddr::new(self.pml4_frame.start_address().as_u64() + phys_offset);
         let pml4 = unsafe { &mut *pml4_virt.as_mut_ptr::<PageTable>() };
+
+        // Do not install user pages into shared supervisor page tables.
+        let root_entry = &pml4[virt.p4_index()];
+        if !root_entry.is_unused() && !root_entry.flags().contains(PageTableFlags::USER_ACCESSIBLE) {
+            return Err("Address reserved by the kernel");
+        }
 
         // Helper closure to get or create next page table level
         let mut get_or_create_table = |entry_idx: PageTableIndex, table: &mut PageTable| -> Result<&mut PageTable, &'static str> {

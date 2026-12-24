@@ -83,7 +83,8 @@ impl Scheduler {
         let old_sp_ptr = &mut self.tasks[previous].stack_pointer as *mut u64 as u64;
         let task = &mut self.tasks[0];
         task.state = TaskState::Running;
-        let cr3 = task.process.address_space.as_ref().map(|space| space.pml4_frame());
+        let cr3 = Some(task.process.address_space.as_ref().map(|space| space.pml4_frame())
+            .unwrap_or_else(crate::memory::address_space::kernel_root));
         let top = task.stack.0.as_ptr() as u64 + crate::task::process::STACK_SIZE as u64;
         Some((old_sp_ptr, task.stack_pointer, cr3, top))
     }
@@ -98,6 +99,7 @@ impl Scheduler {
 pub static SCHEDULER: Mutex<Scheduler> = Mutex::new(Scheduler::new());
 
 pub fn init() {
+    crate::memory::address_space::kernel_root();
     let idle = Task::new_idle();
     SCHEDULER.lock().add_task(idle).expect("Failed to add idle task");
     crate::kprintln!("[SCHED] Preemptive scheduler initialized.");
